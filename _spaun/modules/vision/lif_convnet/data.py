@@ -22,7 +22,8 @@ class LIFConvNetVisionDataObject(object):
         centers_filename = \
             os.path.join(self.filepath, self.module_name, 'class_centers.npz')
 
-        sps = np.load(centers_filename, encoding='latin1')['centers']
+        sps = np.load(centers_filename, encoding='latin1',
+                     allow_pickle=True)['centers']
         self.num_classes = sps.shape[0]
 
         self.sps_output_scale = 1.0 / 32.0
@@ -35,7 +36,8 @@ class LIFConvNetVisionDataObject(object):
 
         self.sps_fc10 = np.eye(self.num_classes)
         self.sps_fc10_means = np.load(means_filename,
-                                      encoding='latin1')['means']
+                                      encoding='latin1',
+                                      allow_pickle=True)['means']
         # For magic number 10.1, see reference_code/vision_3/data_analysis.py
         # (print np.mean(norms) for sp_10)
 

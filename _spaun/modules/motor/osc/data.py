@@ -19,7 +19,7 @@ class OSCMotorDataObject(MotorDataObject):
         canonical_paths = np.load(os.path.join(self.filepath,
                                                self.module_name,
                                                'canon_paths.npz'),
-                                  encoding='latin1')
+                                  encoding='latin1', allow_pickle=True)
         canonical_paths_x = canonical_paths['canon_paths_x']
         canonical_paths_y = canonical_paths['canon_paths_y']
 

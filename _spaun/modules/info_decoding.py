@@ -113,7 +113,7 @@ class InfoDecoding(Module):
                 np.load(os.path.join(mtr_data.filepath, cfg.mtr_module,
                                      '_'.join([cfg.vis_module,
                                                'copydraw_trfms.npz'])),
-                        encoding='latin1')
+                        encoding='latin1', allow_pickle=True)
             copy_draw_trfms_x = copy_draw_tfrm_data['trfms_x']
             copy_draw_trfms_y = copy_draw_tfrm_data['trfms_y']
 

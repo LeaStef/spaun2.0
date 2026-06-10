@@ -6,7 +6,9 @@ import nengo
 from nengo.networks import EnsembleArray
 from nengo.dists import Choice, Exponential, Uniform
 from nengo.exceptions import ValidationError
-from nengo.utils.compat import is_iterable, range
+def is_iterable(obj):
+    """Return True if obj is iterable (but not a string or bytes)."""
+    return hasattr(obj, '__iter__') and not isinstance(obj, (str, bytes))
 from nengo.utils.network import with_self
 
 
