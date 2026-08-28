@@ -184,7 +184,8 @@ class SpaunProbeConfig(object):
     def write_simdata_to_file(self, sim, experiment):
         # Generic probe data (time and stimulus sequence)
         probe_data = {'trange': sim.trange(),
-                      'stim_seq': experiment.stim_seq_list,
+                      'stim_seq': np.array(experiment.stim_seq_list,
+                                           dtype=object),
                       'present_interval': experiment.present_interval}
 
         # Sort out the actual probes from sim
