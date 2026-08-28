@@ -86,7 +86,7 @@ class MNISTDataObject(object):
         if isinstance(label, tuple):
             label = label[0]
 
-        if isinstance(label, int):
+        if isinstance(label, (int, np.integer)):
             # Case when 'label' given is really just the image index number
             return (self.images_data[label], label)
         elif label is None:
