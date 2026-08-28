@@ -1553,3 +1553,154 @@ class ProbeCfgVisMtrMemSpikesAndValues(SpaunProbeConfig):
         # self.add_graph('Mem Values', [p0, pmm1, pmm2, pmm3])
         # self.add_graph('Mtr Spikes', [p0, pmtrsp1])
         # self.add_graph('Mtr Values', [p0, pmtr1])
+
+
+class ProbeCfgDigitRecog(SpaunProbeConfig):
+    """Probe config for the digit recognition task that produces an .npz file
+    compatible with the Spaun3 visualization notebook.
+
+    The notebook expects keys in the format:  '{label}-attr:output'
+    (exactly the naming NengoSimHandler / add_labeled_probe uses in Spaun3).
+    We replicate that convention here by probing via labeled relay nodes and
+    overriding write_simdata_to_file to save vocab arrays alongside probe data.
+
+    Usage::
+
+        python run_spaun.py -d 512 --modules SVPEWTDM \\
+            --stim_preset digit_recog --ocl --ocl-platform=0 --ocl-device=0 \\
+            --config "probe_graph_config='ProbeCfgDigitRecog'"
+    """
+
+    # Relay-node label → Spaun2 model attribute path
+    # These labels become the NPZ keys as '<label>-attr:output'.
+    _VIS_PROBES = [
+        # (label,  synapse,  attribute_path_fn)
+        ('obj_id_sp',        0.005, lambda m: m.vis.output),
+        ('vis_neg_attention', None, lambda m: m.vis.neg_attention),
+        ('vis_main_mem',     0.005, lambda m: m.vis.vis_main_mem.output),
+        ('vis_main_mem_gate', None, lambda m: m.vis.vis_main_mem.gate),
+    ]
+
+    _PS_PROBES = [
+        ('ps_task_in',   None, lambda m: m.ps.task_mb.input),
+        ('ps_task_out',  None, lambda m: m.ps.task),
+        ('ps_state_in',  None, lambda m: m.ps.state_mb.input),
+        ('ps_state_out', None, lambda m: m.ps.state),
+        ('ps_dec_in',    None, lambda m: m.ps.dec_mb.input),
+        ('ps_dec_out',   None, lambda m: m.ps.dec),
+    ]
+
+    _BG_PROBES = [
+        ('BG-output', None, lambda m: m.bg.output),
+    ]
+
+    _MTR_PROBES = [
+        ('mtr_sp_in',        None,  lambda m: m.mtr.motor_sp_in),
+        ('Centered Arm EE',  0.05,  lambda m: m.mtr.zero_centered_arm_ee_loc),
+        ('mtr_pendown',      0.05,  lambda m: m.mtr.pen_down),
+    ]
+
+    def _make_relay_probe(self, src, label, synapse):
+        """Create a labeled relay node, probe it, and return the probe id string
+        in the '{label}-attr:output' format that the notebook expects.
+        Must be called inside a 'with model:' context block."""
+        sz = src.size_out
+        relay = nengo.Node(size_in=sz, label=label)
+        nengo.Connection(src, relay, synapse=None)
+        probe = nengo.Probe(relay, synapse=synapse)
+        probe_id = idstr(probe)
+        if probe_id not in self.probe_list:
+            self.probe_list.append(probe_id)
+        # Store the mapping so write_simdata_to_file can rename the key
+        self._label_to_probe_id[label + '-attr:output'] = probe_id
+        return probe_id
+
+    def initialize_probes(self):
+        self._label_to_probe_id = {}
+
+        m = self.m
+        with m:
+            # ---- Vision ----
+            if hasattr(m, 'vis'):
+                for label, syn, getter in self._VIS_PROBES:
+                    try:
+                        self._make_relay_probe(getter(m), label, syn)
+                    except AttributeError:
+                        pass
+
+            # ---- Production System ----
+            if hasattr(m, 'ps'):
+                for label, syn, getter in self._PS_PROBES:
+                    try:
+                        self._make_relay_probe(getter(m), label, syn)
+                    except AttributeError:
+                        pass
+
+            # ---- Basal Ganglia ----
+            if hasattr(m, 'bg'):
+                for label, syn, getter in self._BG_PROBES:
+                    try:
+                        self._make_relay_probe(getter(m), label, syn)
+                    except AttributeError:
+                        pass
+
+            # ---- Motor ----
+            if hasattr(m, 'mtr'):
+                for label, syn, getter in self._MTR_PROBES:
+                    try:
+                        self._make_relay_probe(getter(m), label, syn)
+                    except AttributeError:
+                        pass
+
+        # Add a placeholder graph so the base class is happy
+        self.add_graph('Digit Recog', [])
+
+    def write_simdata_to_file(self, sim, experiment):
+        """Save probe data with notebook-compatible keys plus vocab arrays."""
+        v = self.v  # SpaunVocabulary
+
+        probe_data = {
+            # 'time' key expected by notebook (trange is also saved as alias)
+            'time':              sim.trange(),
+            'trange':            sim.trange(),
+            'stim_seq':          np.array(experiment.stim_seq_list,
+                                          dtype=object),
+            'present_interval':  experiment.present_interval,
+        }
+
+        # ---- Vocabulary arrays (same keys as Spaun3 spaun2_model.py) ----
+        # vis vocab  (vis_sp_strs labels × vis_dim vectors)
+        # vis vocab (prefer 512-D SP space v.vis_main over 200-D feature space v.vis)
+        vis_v = v.vis_main if hasattr(v, 'vis_main') and v.vis_main is not None else getattr(v, 'vis', None)
+        if vis_v is not None:
+            keys = list(vis_v.keys) if not callable(vis_v.keys) else list(vis_v.keys())
+            probe_data['vis-vocab-names']   = np.array(keys, dtype=object)
+            probe_data['vis-vocab-vectors'] = np.array([vis_v[k].v for k in keys])
+        # mtr vocab
+        if hasattr(v, 'mtr') and v.mtr is not None:
+            keys = list(v.mtr.keys) if not callable(v.mtr.keys) else list(v.mtr.keys())
+            probe_data['mtr-vocab-names']   = np.array(keys, dtype=object)
+            probe_data['mtr-vocab-vectors'] = np.array([v.mtr[k].v for k in keys])
+        # main vocab
+        if v.main is not None:
+            keys = list(v.main.keys) if not callable(v.main.keys) else list(v.main.keys())
+            probe_data['main-vocab-names']   = np.array(keys, dtype=object)
+            probe_data['main-vocab-vectors'] = np.array([v.main[k].v for k in keys])
+
+        # ---- BG rule labels (choice_labels key) ----
+        if hasattr(self.m, 'bg'):
+            n_rules = self.m.bg.output.size_out
+            probe_data['choice_labels'] = np.array(
+                ['rule_%d' % i for i in range(n_rules)], dtype=object)
+
+        # ---- Actual probe data, renamed to '{label}-attr:output' ----
+        for nb_key, probe_id in self._label_to_probe_id.items():
+            # Find the nengo.Probe object whose idstr matches probe_id
+            for probe in sim.data.keys():
+                if isinstance(probe, nengo.Probe) and idstr(probe) == probe_id:
+                    probe_data[nb_key] = sim.data[probe]
+                    break
+
+        import os
+        np.savez_compressed(os.path.join(self.data_dir, self.data_filename),
+                            **probe_data)
